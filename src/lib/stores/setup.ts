@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store';
-import { hasApiKey } from '$lib/auth/storage';
+import { hasAnyApiKey } from '$lib/auth/storage';
 
 export interface SetupState {
   isConfigured: boolean;
@@ -21,7 +21,7 @@ function createSetupStore() {
       update(state => ({ ...state, isLoading: true, error: null }));
 
       try {
-        const configured = await hasApiKey();
+        const configured = await hasAnyApiKey();
         update(state => ({
           ...state,
           isConfigured: configured,

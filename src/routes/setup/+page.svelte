@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { saveApiKey } from '$lib/auth/storage';
+  import { saveApiKey, saveOpenAIApiKey } from '$lib/auth/storage';
   import { validateApiKey } from '$lib/services/deepgram';
   import { setupStore } from '$lib/stores/setup';
 
+  let provider = $state<'deepgram' | 'openai'>('deepgram');
   let apiKey = $state('');
   let isValidating = $state(false);
   let error = $state<string | null>(null);
@@ -17,22 +17,37 @@
     success = false;
 
     if (!apiKey.trim()) {
-      error = 'Please enter your Deepgram API key';
+      error = provider === 'deepgram'
+        ? 'Please enter your Deepgram API key'
+        : 'Please enter your OpenAI API key';
       return;
     }
 
     isValidating = true;
 
     try {
-      const validation = await validateApiKey(apiKey.trim());
+      const trimmed = apiKey.trim();
 
-      if (!validation.isValid) {
-        error = validation.error || 'Invalid API key';
-        isValidating = false;
-        return;
+      if (provider === 'deepgram') {
+        const validation = await validateApiKey(trimmed);
+
+        if (!validation.isValid) {
+          error = validation.error || 'Invalid Deepgram API key';
+          isValidating = false;
+          return;
+        }
+
+        await saveApiKey(trimmed);
+      } else {
+
+        if (!trimmed.startsWith('sk-') || trimmed.length < 20) {
+          error = 'OpenAI API key looks invalid. It should start with "sk-"';
+          isValidating = false;
+          return;
+        }
+        await saveOpenAIApiKey(trimmed);
       }
 
-      await saveApiKey(apiKey.trim());
       setupStore.setConfigured(true);
 
       success = true;
@@ -60,37 +75,75 @@
 
     <div class="content">
       <div class="info-section">
-        <h2>Setup Your Deepgram API Key</h2>
+        <h2>Configure your transcription provider</h2>
         <p>
-          To get started, you'll need a Deepgram API key. This key is stored securely
-          on your device and never sent anywhere except to Deepgram for transcription.
+          Spekr supports multiple speech-to-text providers. At least one API key must be configured
+          before you can use the microphone.
         </p>
 
-        <div class="steps">
-          <h3>How to get your API key:</h3>
-          <ol>
-            <li>
-              Visit <a href="https://console.deepgram.com/signup" target="_blank" rel="noopener noreferrer">
-                console.deepgram.com
-              </a>
-            </li>
-            <li>Sign up or log in to your account</li>
-            <li>Navigate to API Keys section</li>
-            <li>Create a new API key or copy an existing one</li>
-            <li>Paste it below</li>
-          </ol>
+        <div class="provider-tabs">
+          <button
+            type="button"
+            class:active={provider === 'deepgram'}
+            onclick={() => { provider = 'deepgram'; error = null; success = false; }}
+          >
+            Deepgram
+          </button>
+          <button
+            type="button"
+            class:active={provider === 'openai'}
+            onclick={() => { provider = 'openai'; error = null; success = false; }}
+          >
+            OpenAI
+          </button>
         </div>
+
+        {#if provider === 'deepgram'}
+          <div class="steps">
+            <h3>How to get your Deepgram API key:</h3>
+            <ol>
+              <li>
+                Visit <a href="https://console.deepgram.com/signup" target="_blank" rel="noopener noreferrer">
+                  console.deepgram.com
+                </a>
+              </li>
+              <li>Sign up or log in to your account</li>
+              <li>Navigate to API Keys section</li>
+              <li>Create a new API key or copy an existing one</li>
+              <li>Paste it below</li>
+            </ol>
+          </div>
+        {:else}
+          <div class="steps">
+            <h3>How to get your OpenAI API key:</h3>
+            <ol>
+              <li>
+                Visit <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">
+                  platform.openai.com
+                </a>
+              </li>
+              <li>Sign up or log in to your account</li>
+              <li>Create a new API key</li>
+              <li>Copy the key (it usually starts with <code>sk-</code>)</li>
+              <li>Paste it below</li>
+            </ol>
+          </div>
+        {/if}
       </div>
 
       <form onsubmit={handleSubmit}>
         <div class="form-group">
-          <label for="api-key">Deepgram API Key</label>
+          <label for="api-key">
+            {provider === 'deepgram' ? 'Deepgram API Key' : 'OpenAI API Key'}
+          </label>
           <div class="input-wrapper">
             <input
               id="api-key"
               type={showPassword ? 'text' : 'password'}
               bind:value={apiKey}
-              placeholder="Enter your Deepgram API key"
+              placeholder={provider === 'deepgram'
+                ? 'Enter your Deepgram API key'
+                : 'Enter your OpenAI API key'}
               disabled={isValidating}
               class:error={error !== null}
             />
@@ -116,7 +169,9 @@
         {#if success}
           <div class="alert alert-success">
             <span class="alert-icon">✓</span>
-            <span>API key validated and saved successfully! Redirecting...</span>
+            <span>{provider === 'deepgram'
+              ? 'Deepgram API key validated and saved successfully! Redirecting...'
+              : 'OpenAI API key saved successfully! Redirecting...'}</span>
           </div>
         {/if}
 
@@ -248,6 +303,31 @@
   .steps a:hover {
     text-decoration: underline;
     color: var(--color-accent-hover, #475569);
+  }
+
+  .provider-tabs {
+    display: inline-flex;
+    border-radius: 999px;
+    border: 1px solid var(--color-border, #e5e7eb);
+    overflow: hidden;
+    margin: 16px 0 20px;
+    background: var(--color-bg-secondary, #ffffff);
+  }
+
+  .provider-tabs button {
+    border: none;
+    background: transparent;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #475569);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .provider-tabs button.active {
+    background: var(--color-accent, #3b82f6);
+    color: #ffffff;
   }
 
   form {
