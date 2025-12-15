@@ -12,3 +12,7 @@ vite.config.ts.timestamp-*
 .claude*
 .vscode*
 *.md
+
+# Spekr config files (contains API keys)
+config.json
+*.config.json
