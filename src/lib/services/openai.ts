@@ -89,4 +89,67 @@ export async function transcribeWithOpenAI(
   };
 }
 
+export async function validateOpenAIApiKey(apiKey: string): Promise<{
+  isValid: boolean;
+  error?: string;
+}> {
+  if (!apiKey || apiKey.trim().length === 0) {
+    return {
+      isValid: false,
+      error: 'API key cannot be empty',
+    };
+  }
+
+  const trimmedKey = apiKey.trim();
+
+  if (!trimmedKey.startsWith('sk-')) {
+    return {
+      isValid: false,
+      error: 'OpenAI API key must start with "sk-"',
+    };
+  }
+
+  if (trimmedKey.length < 20) {
+    return {
+      isValid: false,
+      error: 'API key appears to be too short. Please check your key.',
+    };
+  }
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/models', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${trimmedKey}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        isValid: false,
+        error: 'Invalid API key. Please check your OpenAI API key.',
+      };
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      return {
+        isValid: false,
+        error: `API key validation failed (${response.status}). ${errorText || 'Please check your OpenAI API key.'}`,
+      };
+    }
+
+    return {
+      isValid: true,
+    };
+  } catch (error) {
+    return {
+      isValid: false,
+      error: error instanceof Error 
+        ? `Failed to validate API key: ${error.message}`
+        : 'Failed to validate API key. Please check your internet connection.',
+    };
+  }
+}
 

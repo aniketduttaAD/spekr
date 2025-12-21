@@ -1,19 +1,12 @@
 import { writable } from 'svelte/store';
+import { copyToClipboard } from '$lib/utils/clipboard';
 
 export type RecordingState = 'idle' | 'recording' | 'processing' | 'complete' | 'error';
-
-export interface TranscriptionSegment {
-  text: string;
-  confidence: number;
-  isFinal: boolean;
-  timestamp: number;
-}
 
 export interface RecordingStore {
   state: RecordingState;
   currentTranscript: string;
   interimTranscript: string;
-  segments: TranscriptionSegment[];
   error: string | null;
   isProcessing: boolean;
   audioLevel: number;
@@ -23,7 +16,6 @@ const initialState: RecordingStore = {
   state: 'idle',
   currentTranscript: '',
   interimTranscript: '',
-  segments: [],
   error: null,
   isProcessing: false,
   audioLevel: 0
@@ -41,7 +33,6 @@ function createRecordingStore() {
         state: 'recording',
         currentTranscript: '',
         interimTranscript: '',
-        segments: [],
         error: null,
         isProcessing: false
       }));
@@ -87,13 +78,6 @@ function createRecordingStore() {
     addTranscript: (text: string, confidence: number, isFinal: boolean) => {
       update(state => {
         if (isFinal) {
-          const newSegment: TranscriptionSegment = {
-            text,
-            confidence,
-            isFinal: true,
-            timestamp: Date.now()
-          };
-
           const updatedTranscript = state.currentTranscript
             ? `${state.currentTranscript} ${text}`
             : text;
@@ -101,8 +85,7 @@ function createRecordingStore() {
           return {
             ...state,
             currentTranscript: updatedTranscript,
-            interimTranscript: '',
-            segments: [...state.segments, newSegment]
+            interimTranscript: ''
           };
         } else {
           return {
@@ -137,12 +120,7 @@ function createRecordingStore() {
         });
         unsubscribe();
 
-        if (!text) {
-          return false;
-        }
-
-        await navigator.clipboard.writeText(text);
-        return true;
+        return await copyToClipboard(text);
       } catch {
         return false;
       }

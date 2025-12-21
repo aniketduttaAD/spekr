@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import { recordingStore, type RecordingState } from '$lib/stores/recording';
 
   interface Props {
@@ -10,24 +9,20 @@
 
   let { onStart, onStop, disabled = false }: Props = $props();
 
+  let isPressed = $state(false);
+  let recordingState = $state<RecordingState>('idle');
+  let audioLevel = $state(0);
 
-  let isPressed = false;
-
-  let state: RecordingState = 'idle';
-
-  let audioLevel = 0;
-
-  const unsubscribe = recordingStore.subscribe(($store) => {
-    state = $store.state;
-    audioLevel = $store.audioLevel;
-  });
-
-  onDestroy(() => {
-    unsubscribe();
+  $effect(() => {
+    const unsubscribe = recordingStore.subscribe(($store) => {
+      recordingState = $store.state;
+      audioLevel = $store.audioLevel;
+    });
+    return unsubscribe;
   });
 
   function handlePressStart() {
-    if (disabled || state === 'processing') return;
+    if (disabled || recordingState === 'processing') return;
     isPressed = true;
     onStart?.();
   }
@@ -64,8 +59,8 @@
   <button
     class="push-to-talk-button"
     class:active={isPressed}
-    class:recording={state === 'recording'}
-    class:processing={state === 'processing'}
+    class:recording={recordingState === 'recording'}
+    class:processing={recordingState === 'processing'}
     class:disabled={disabled}
     type="button"
     onpointerdown={handlePressStart}
@@ -77,10 +72,10 @@
     aria-label="Push to talk"
   >
     <div class="button-content">
-      {#if state === 'processing'}
+      {#if recordingState === 'processing'}
         <div class="spinner"></div>
         <span class="button-text">Processing...</span>
-      {:else if state === 'recording'}
+      {:else if recordingState === 'recording'}
         <div class="pulse-ring" style="opacity: {audioLevel / 100}"></div>
         <svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -101,7 +96,7 @@
     </div>
   </button>
 
-  {#if state === 'recording'}
+  {#if recordingState === 'recording'}
     <div class="audio-level-bar">
       <div class="audio-level-fill" style="width: {audioLevel}%"></div>
     </div>

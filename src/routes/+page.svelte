@@ -2,36 +2,43 @@
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
   import { setupStore } from '$lib/stores/setup';
+  import { hasAnyApiKey } from '$lib/auth/storage';
   import { recordingStore } from '$lib/stores/recording';
   import { AudioCaptureService, convertFloat32ToInt16 } from '$lib/services/audio';
   import { transcribePcm16Audio } from '$lib/services/deepgram';
-  import { hasAnyApiKey } from '$lib/auth/storage';
+  import { copyToClipboard } from '$lib/utils/clipboard';
+  import { pasteToActiveWindow } from '$lib/automation/clipboard';
+  import { parseCommand, isCommand, isQuestion, extractQuestion } from '$lib/automation/command-parser';
+  import { launchApp, switchToApp, closeApp, openBrowserWithSearch } from '$lib/automation/app-launcher';
+  import { detectActiveTextInput } from '$lib/automation/text-detection';
+  import { loadAutomationSettings } from '$lib/stores/automation';
+  import { initializeAudioService, cleanupAudioService } from '$lib/services/recording';
   import PushToTalkButton from '$lib/components/PushToTalkButton.svelte';
   import TranscriptionDisplay from '$lib/components/TranscriptionDisplay.svelte';
 
   let isLoading = $state(true);
   let isConfigured = $state(false);
-  let error = $state<string | null>(null);
   let hasAudioPermission = $state(false);
   let isCheckingPermission = $state(false);
-
+  let recordingError = $state<string | null>(null);
 
   let recordingState = $state($recordingStore.state);
   let audioLevel = $state($recordingStore.audioLevel);
-  let connectionStatus = $state<'idle' | 'recording' | 'requesting' | 'done' | 'error'>('idle');
-  let chunksSent = $state(0);
-  let transcriptsReceived = $state(0);
-  let lastTranscriptSnippet = $state('');
-  let provider = $state<'deepgram' | 'openai'>('deepgram');
-  let showProviderMenu = $state(false);
+  let recordingProvider = $state<'deepgram' | 'openai'>('deepgram');
+
+  let audioService: AudioCaptureService | null = null;
+  let recordedChunks: Float32Array[] = [];
+  let automationSettings = $state({
+    autoCopyToClipboard: true,
+    autoPaste: false,
+    smartTextDetection: false,
+    appLauncher: true
+  });
 
   $effect(() => {
     recordingState = $recordingStore.state;
     audioLevel = $recordingStore.audioLevel;
   });
-
-  let audioService: AudioCaptureService | null = null;
-  let recordedChunks: Float32Array[] = [];
 
   onMount(async () => {
     const configured = await setupStore.checkConfiguration();
@@ -46,14 +53,23 @@
     try {
       audioService = new AudioCaptureService();
       await checkAudioPermission();
+      automationSettings = await loadAutomationSettings();
+      await initializeAudioService();
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Failed to initialize services';
+      recordingError = err instanceof Error ? err.message : 'Failed to initialize services';
     }
+  });
+
+  onDestroy(async () => {
+    if (audioService) {
+      await audioService.cleanup();
+    }
+    await cleanupAudioService();
   });
 
   async function checkAudioPermission() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      error = 'Your browser does not support audio recording. Please use a modern browser like Chrome, Firefox, or Edge.';
+      recordingError = 'Your browser does not support audio recording. Please use a modern browser like Chrome, Firefox, or Edge.';
       return;
     }
 
@@ -61,16 +77,16 @@
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach(track => track.stop());
       hasAudioPermission = true;
-      error = null;
+      recordingError = null;
     } catch (err) {
       hasAudioPermission = false;
       if (err instanceof Error) {
         if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          error = 'Microphone permission denied. Please allow microphone access in your browser settings.';
+          recordingError = 'Microphone permission denied. Please allow microphone access in your browser settings.';
         } else if (err.name === 'NotFoundError') {
-          error = 'No microphone found. Please connect a microphone and refresh the page.';
+          recordingError = 'No microphone found. Please connect a microphone and refresh the page.';
         } else {
-          error = `Microphone access error: ${err.message}`;
+          recordingError = `Microphone access error: ${err.message}`;
         }
       }
     }
@@ -82,18 +98,10 @@
     isCheckingPermission = false;
   }
 
-  onDestroy(async () => {
-    if (audioService) {
-      await audioService.cleanup();
-    }
-
-  });
-
   async function handleStartRecording() {
-
     const configured = await hasAnyApiKey();
     if (!configured) {
-      error = 'You need to configure an API key before using the microphone.';
+      recordingError = 'You need to configure an API key before using the microphone.';
       goto('/setup');
       return;
     }
@@ -109,14 +117,10 @@
     }
 
     try {
-      connectionStatus = 'recording';
-      chunksSent = 0;
-      transcriptsReceived = 0;
-      lastTranscriptSnippet = '';
       recordedChunks = [];
 
       recordingStore.startRecording();
-      error = null;
+      recordingError = null;
 
       await audioService.initialize({
         sampleRate: 16000,
@@ -125,10 +129,7 @@
       });
 
       audioService.onData((audioData) => {
-
         recordedChunks.push(new Float32Array(audioData));
-        chunksSent += 1;
-
 
         const sum = audioData.reduce((acc, val) => acc + Math.abs(val), 0);
         const average = sum / audioData.length;
@@ -141,7 +142,7 @@
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to start recording';
       recordingStore.setError(errorMessage);
-      error = errorMessage;
+      recordingError = errorMessage;
     }
   }
 
@@ -153,9 +154,6 @@
         await audioService.stop();
       }
 
-      connectionStatus = 'requesting';
-
-
       const totalLength = recordedChunks.reduce((sum, chunk) => sum + chunk.length, 0);
       const combined = new Float32Array(totalLength);
       let offset = 0;
@@ -164,37 +162,108 @@
         offset += chunk.length;
       }
 
-    const int16 = convertFloat32ToInt16(combined);
-    let result = null;
+      const int16 = convertFloat32ToInt16(combined);
+      let result = null;
 
-    if (provider === 'deepgram') {
-      result = await transcribePcm16Audio(int16, {
-        sampleRate: 16000,
-        language: 'en-US',
-        model: 'nova-2',
-        punctuate: true
-      });
-    } else {
-      const { transcribeWithOpenAI } = await import('$lib/services/openai');
-      result = await transcribeWithOpenAI(int16, {
-        sampleRate: 16000,
-        language: 'en',
-        model: 'gpt-4o-mini-transcribe'
-      });
-    }
+      if (recordingProvider === 'deepgram') {
+        result = await transcribePcm16Audio(int16, {
+          sampleRate: 16000,
+          language: 'en-US',
+          model: 'nova-2',
+          punctuate: true
+        });
+      } else {
+        const { transcribeWithOpenAI } = await import('$lib/services/openai');
+        result = await transcribeWithOpenAI(int16, {
+          sampleRate: 16000,
+          language: 'en',
+          model: 'gpt-4o-mini-transcribe'
+        });
+      }
 
       if (result && result.transcript) {
         recordingStore.addTranscript(result.transcript, result.confidence, true);
-        transcriptsReceived = 1;
-        lastTranscriptSnippet = result.transcript.slice(-120);
+
+        if (automationSettings.appLauncher && isCommand(result.transcript)) {
+          const command = parseCommand(result.transcript);
+          if (command) {
+            let success = false;
+            switch (command.type) {
+              case 'open':
+                success = await launchApp(command.appName);
+                if (success) {
+                  recordingStore.addTranscript(`✓ Opened ${command.appName}`, 1.0, true);
+                } else {
+                  recordingStore.addTranscript(`✗ Could not open ${command.appName}`, 1.0, true);
+                }
+                break;
+              case 'switch':
+                success = await switchToApp(command.appName);
+                if (success) {
+                  recordingStore.addTranscript(`✓ Switched to ${command.appName}`, 1.0, true);
+                } else {
+                  recordingStore.addTranscript(`✗ Could not switch to ${command.appName}`, 1.0, true);
+                }
+                break;
+              case 'close':
+                success = await closeApp(command.appName);
+                if (success) {
+                  recordingStore.addTranscript(`✓ Closed ${command.appName}`, 1.0, true);
+                } else {
+                  recordingStore.addTranscript(`✗ Could not close ${command.appName}`, 1.0, true);
+                }
+                break;
+            }
+            recordingStore.completeRecording();
+            return;
+          }
+        }
+
+        if (isQuestion(result.transcript) && !isCommand(result.transcript)) {
+          const question = extractQuestion(result.transcript);
+          if (question) {
+            const chromeLaunched = await launchApp('chrome');
+            if (chromeLaunched) {
+              await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+            const searchSuccess = await openBrowserWithSearch(question);
+            if (searchSuccess) {
+              recordingStore.addTranscript(`✓ Searching for: ${question}`, 1.0, true);
+            } else {
+              recordingStore.addTranscript(`✗ Could not open search`, 1.0, true);
+            }
+            recordingStore.completeRecording();
+            return;
+          }
+        }
+
+        if (automationSettings.autoCopyToClipboard) {
+          await copyToClipboard(result.transcript);
+        }
+
+        if (automationSettings.autoPaste || automationSettings.smartTextDetection) {
+          let shouldPaste = false;
+          
+          if (automationSettings.smartTextDetection) {
+            const textInputInfo = await detectActiveTextInput();
+            shouldPaste = textInputInfo.canType && textInputInfo.hasInput && textInputInfo.isFocused;
+            
+            if (shouldPaste && textInputInfo.appName) {
+            }
+          } else if (automationSettings.autoPaste) {
+            shouldPaste = true;
+          }
+          
+          if (shouldPaste) {
+            await pasteToActiveWindow(result.transcript);
+          }
+        }
       }
 
       recordingStore.completeRecording();
-      connectionStatus = 'done';
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to stop recording';
       recordingStore.setError(errorMessage);
-      connectionStatus = 'error';
     }
   }
 </script>
@@ -213,94 +282,76 @@
           <p class="subtitle">Voice-to-Text</p>
         </div>
         <div class="header-actions">
-          <div class="provider-dropdown">
-            <button
-              type="button"
-              class="provider-button"
-              onclick={() => showProviderMenu = !showProviderMenu}
-              title="Select transcription provider"
-            >
-              <span class="provider-label">
-                {provider === 'deepgram' ? 'Deepgram' : 'OpenAI'}
-              </span>
-              <span class="provider-chevron">▾</span>
-            </button>
-            {#if showProviderMenu}
-              <div class="provider-menu">
-                <button
-                  type="button"
-                  class="provider-option {provider === 'deepgram' ? 'active' : ''}"
-                  onclick={() => { provider = 'deepgram'; showProviderMenu = false; }}
-                >
-                  <span>Deepgram</span>
-                  {#if provider === 'deepgram'}
-                    <span class="provider-tick">✓</span>
-                  {/if}
-                </button>
-                <button
-                  type="button"
-                  class="provider-option {provider === 'openai' ? 'active' : ''}"
-                  onclick={() => { provider = 'openai'; showProviderMenu = false; }}
-                >
-                  <span>OpenAI</span>
-                  {#if provider === 'openai'}
-                    <span class="provider-tick">✓</span>
-                  {/if}
-                </button>
-              </div>
-            {/if}
-          </div>
           <button class="settings-button" onclick={() => goto('/setup')} title="Settings">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke-width="2"/>
               <circle cx="12" cy="12" r="3" stroke-width="2"/>
-              <path d="M12 1v6m0 6v6M1 12h6m6 0h6" stroke-width="2" stroke-linecap="round"/>
-              <path d="M4.22 4.22l4.24 4.24m7.08 0l4.24-4.24M4.22 19.78l4.24-4.24m7.08 0l4.24 4.24" stroke-width="2" stroke-linecap="round"/>
             </svg>
           </button>
         </div>
       </div>
 
-      {#if error}
-        <div class="error-banner">
-          <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <circle cx="12" cy="12" r="10" stroke-width="2"/>
-            <path d="M12 8v4" stroke-width="2" stroke-linecap="round"/>
-            <path d="M12 16h.01" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          <span>{error}</span>
-        </div>
-      {/if}
+      <div class="content-area">
+        {#if recordingError}
+          <div class="error-banner">
+            <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <circle cx="12" cy="12" r="10" stroke-width="2"/>
+              <path d="M12 8v4" stroke-width="2" stroke-linecap="round"/>
+              <path d="M12 16h.01" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span>{recordingError}</span>
+          </div>
+        {/if}
 
-      {#if !hasAudioPermission}
-        <div class="permission-request">
-          <svg class="mic-large-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12 19v4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M8 23h8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <h2>Microphone Access Required</h2>
-          <p>Spekr needs access to your microphone to transcribe your voice.</p>
-          <button
-            class="permission-button"
-            onclick={requestPermission}
-            disabled={isCheckingPermission}
-          >
-            {#if isCheckingPermission}
-              <div class="small-spinner"></div>
-              Checking...
-            {:else}
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              Allow Microphone Access
-            {/if}
-          </button>
-        </div>
-      {:else}
-        <div class="content-area">
+        {#if !hasAudioPermission}
+          <div class="permission-request">
+            <svg class="mic-large-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 19v4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M8 23h8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h2>Microphone Access Required</h2>
+            <p>Spekr needs access to your microphone to transcribe your voice.</p>
+            <button
+              class="permission-button"
+              onclick={requestPermission}
+              disabled={isCheckingPermission}
+            >
+              {#if isCheckingPermission}
+                <div class="small-spinner"></div>
+                Checking...
+              {:else}
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                Allow Microphone Access
+              {/if}
+            </button>
+          </div>
+        {:else}
           <div class="recording-section">
+            <div class="provider-selector">
+              <span class="provider-label-text">Transcription Provider:</span>
+              <div class="provider-tabs">
+                <button
+                  type="button"
+                  class:active={recordingProvider === 'deepgram'}
+                  onclick={() => { recordingProvider = 'deepgram'; }}
+                >
+                  Deepgram
+                </button>
+                <button
+                  type="button"
+                  class:active={recordingProvider === 'openai'}
+                  onclick={() => { recordingProvider = 'openai'; }}
+                >
+                  OpenAI
+                </button>
+              </div>
+            </div>
+
             <PushToTalkButton
               onStart={handleStartRecording}
               onStop={handleStopRecording}
@@ -327,20 +378,9 @@
 
           <div class="transcription-section">
             <TranscriptionDisplay />
-            <div class="debug-panel">
-              <h3>Connection debug</h3>
-              <p><strong>Status:</strong> {connectionStatus}</p>
-              <p><strong>Audio chunks sent:</strong> {chunksSent}</p>
-              <p><strong>Transcripts received:</strong> {transcriptsReceived}</p>
-              {#if lastTranscriptSnippet}
-                <p class="debug-snippet">
-                  <strong>Last transcript:</strong> {lastTranscriptSnippet}
-                </p>
-              {/if}
-            </div>
           </div>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </div>
   {/if}
 </main>
@@ -431,89 +471,6 @@
     gap: 12px;
   }
 
-  .provider-dropdown {
-    position: relative;
-  }
-
-  .provider-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: space-between;
-    min-width: 130px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--color-border, #cbd5e1);
-    background: var(--color-bg-secondary, #ffffff);
-    color: var(--color-text-secondary, #475569);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
-    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-
-  .provider-button:hover {
-    background: var(--color-accent-light, #dbeafe);
-    border-color: var(--color-accent, #3b82f6);
-    box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-  }
-
-  .provider-label {
-    flex: 1;
-    text-align: left;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .provider-chevron {
-    font-size: 10px;
-    color: var(--color-text-tertiary, #64748b);
-    margin-left: 6px;
-  }
-
-  .provider-menu {
-    position: absolute;
-    right: 0;
-    margin-top: 6px;
-    width: 160px;
-    border-radius: 10px;
-    background: var(--color-bg-secondary, #ffffff);
-    box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-    border: 1px solid var(--color-border-light, #e2e8f0);
-    padding: 4px 0;
-    z-index: 20;
-  }
-
-  .provider-option {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 10px;
-    border: none;
-    background: transparent;
-    font-size: 12px;
-    color: var(--color-text-secondary, #475569);
-    cursor: pointer;
-    text-align: left;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-
-  .provider-option:hover {
-    background: var(--color-accent-light, #dbeafe);
-    color: var(--color-accent, #3b82f6);
-  }
-
-  .provider-option.active {
-    background: var(--color-accent, #3b82f6);
-    color: #ffffff;
-  }
-
-  .provider-tick {
-    font-size: 12px;
-  }
-
   .settings-button {
     background: var(--color-bg-secondary, #ffffff);
     border: 1px solid var(--color-border, #cbd5e1);
@@ -541,8 +498,15 @@
     color: var(--color-accent, #3b82f6);
   }
 
+  .content-area {
+    padding: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+
   .error-banner {
-    margin: 20px 32px;
+    margin: 0 0 20px;
     padding: 16px;
     background: var(--color-error-bg, #fee2e2);
     border: 1px solid var(--color-error, #ef4444);
@@ -632,13 +596,6 @@
     animation: spin 0.6s linear infinite;
   }
 
-  .content-area {
-    padding: 32px;
-    display: flex;
-    flex-direction: column;
-    gap: 32px;
-  }
-
   .recording-section {
     display: flex;
     flex-direction: column;
@@ -648,6 +605,43 @@
     background: var(--color-bg-tertiary, #e6f2ff);
     border-radius: 12px;
     border: 1px solid var(--color-border-light, #e2e8f0);
+  }
+
+  .provider-selector {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  .provider-label-text {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-primary, #1e293b);
+  }
+
+  .provider-tabs {
+    display: inline-flex;
+    border-radius: 999px;
+    border: 1px solid var(--color-border, #e5e7eb);
+    overflow: hidden;
+    background: var(--color-bg-secondary, #ffffff);
+  }
+
+  .provider-tabs button {
+    border: none;
+    background: transparent;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-secondary, #475569);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .provider-tabs button.active {
+    background: var(--color-accent, #3b82f6);
+    color: #ffffff;
   }
 
   .instruction-text {
@@ -683,29 +677,6 @@
 
   .transcription-section {
     width: 100%;
-  }
-
-  .debug-panel {
-    margin-top: 16px;
-    padding: 12px 14px;
-    border-radius: 8px;
-    background: var(--color-bg-tertiary, #e6f2ff);
-    border: 1px dashed var(--color-border-light, #e2e8f0);
-    font-size: 12px;
-    color: var(--color-text-tertiary, #64748b);
-  }
-
-  .debug-panel h3 {
-    margin: 0 0 6px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-text-secondary, #475569);
-  }
-
-  .debug-snippet {
-    margin: 4px 0 0;
-    font-size: 12px;
-    word-break: break-word;
   }
 
   .main-interface::-webkit-scrollbar {

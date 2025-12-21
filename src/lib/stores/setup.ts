@@ -41,26 +41,6 @@ function createSetupStore() {
     setConfigured(configured: boolean) {
       update(state => ({ ...state, isConfigured: configured }));
     },
-
-    setLoading(loading: boolean) {
-      update(state => ({ ...state, isLoading: loading }));
-    },
-
-    setError(error: string | null) {
-      update(state => ({ ...state, error }));
-    },
-
-    clearError() {
-      update(state => ({ ...state, error: null }));
-    },
-
-    reset() {
-      set({
-        isConfigured: false,
-        isLoading: true,
-        error: null,
-      });
-    },
   };
 }
 

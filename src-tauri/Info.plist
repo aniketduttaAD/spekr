@@ -4,6 +4,16 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Spekr needs access to your microphone to transcribe your voice to text.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Spekr needs to send Apple Events to automate typing and pasting transcriptions.</string>
+  <key>NSSystemAdministrationUsageDescription</key>
+  <string>Spekr needs system administration access for automated typing functionality.</string>
+  <key>NSAppleScriptEnabled</key>
+  <true/>
+  <key>NSSupportsAutomaticTermination</key>
+  <true/>
+  <key>NSSupportsSuddenTermination</key>
+  <true/>
 </dict>
 </plist>
 

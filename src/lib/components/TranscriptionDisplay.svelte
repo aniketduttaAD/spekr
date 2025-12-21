@@ -1,6 +1,5 @@
 <script lang="ts">
   import { recordingStore } from '$lib/stores/recording';
-  import { onMount } from 'svelte';
 
   interface Props {
     onCopy?: () => void;
@@ -9,11 +8,9 @@
 
   let { onCopy, onClear }: Props = $props();
 
-  let currentTranscript = $state($recordingStore.currentTranscript);
-  let interimTranscript = $state($recordingStore.interimTranscript);
-  let state = $state($recordingStore.state);
-  let error = $state($recordingStore.error);
-  let segments = $state($recordingStore.segments);
+  let currentTranscript = $state('');
+  let interimTranscript = $state('');
+  let error = $state<string | null>(null);
 
   let transcriptContainer: HTMLDivElement;
   let copySuccess = $state(false);
@@ -21,9 +18,7 @@
   $effect(() => {
     currentTranscript = $recordingStore.currentTranscript;
     interimTranscript = $recordingStore.interimTranscript;
-    state = $recordingStore.state;
     error = $recordingStore.error;
-    segments = $recordingStore.segments;
   });
 
   $effect(() => {
@@ -111,27 +106,6 @@
       </div>
     {/if}
   </div>
-
-  {#if segments.length > 0}
-    <div class="transcript-stats">
-      <div class="stat">
-        <span class="stat-label">Words:</span>
-        <span class="stat-value">{currentTranscript.split(' ').filter(w => w.length > 0).length}</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Segments:</span>
-        <span class="stat-value">{segments.length}</span>
-      </div>
-      {#if segments.length > 0}
-        <div class="stat">
-          <span class="stat-label">Confidence:</span>
-          <span class="stat-value">
-            {Math.round((segments.reduce((sum, s) => sum + s.confidence, 0) / segments.length) * 100)}%
-          </span>
-        </div>
-      {/if}
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -267,31 +241,6 @@
     width: 24px;
     height: 24px;
     flex-shrink: 0;
-  }
-
-  .transcript-stats {
-    display: flex;
-    gap: 24px;
-    padding: 12px 20px;
-    background: var(--color-bg-tertiary, #e6f2ff);
-    border-top: 1px solid var(--color-border-light, #e2e8f0);
-  }
-
-  .stat {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .stat-label {
-    font-size: 13px;
-    color: var(--color-text-secondary, #475569);
-  }
-
-  .stat-value {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-text-primary, #1e293b);
   }
 
   .transcript-container::-webkit-scrollbar {

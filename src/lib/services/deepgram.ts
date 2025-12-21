@@ -1,4 +1,3 @@
-import { createClient, LiveTranscriptionEvents } from '@deepgram/sdk';
 import { getApiKey } from '$lib/auth/storage';
 
 export interface TranscriptionResult {
@@ -13,136 +12,6 @@ export interface TranscriptionResult {
   }>;
 }
 
-export interface DeepgramError {
-  message: string;
-  code?: string;
-}
-
-export interface StreamingConfig {
-  model?: string;
-  language?: string;
-  punctuate?: boolean;
-  interimResults?: boolean;
-  encoding?: string;
-  sampleRate?: number;
-  channels?: number;
-}
-
-export class DeepgramStreamingService {
-  private connection: any = null;
-  private isConnected = false;
-  private onTranscriptCallback: ((result: TranscriptionResult) => void) | null = null;
-  private onErrorCallback: ((error: DeepgramError) => void) | null = null;
-  private onCloseCallback: (() => void) | null = null;
-  private onOpenCallback: (() => void) | null = null;
-
-  async connect(config: StreamingConfig = {}): Promise<void> {
-    const apiKey = await getApiKey();
-
-    if (!apiKey) {
-      throw new Error('No API key configured');
-    }
-
-    const client = createClient(apiKey);
-
-    const defaultConfig = {
-      model: 'nova-2',
-      language: 'en-US',
-      punctuate: true,
-      interimResults: true,
-      encoding: 'linear16',
-      sampleRate: 16000,
-      channels: 1,
-      ...config
-    };
-
-    try {
-      this.connection = client.listen.live(defaultConfig);
-
-      this.connection.on(LiveTranscriptionEvents.Open, () => {
-        this.isConnected = true;
-        if (this.onOpenCallback) {
-          this.onOpenCallback();
-        }
-      });
-
-      this.connection.on(LiveTranscriptionEvents.Transcript, (data: any) => {
-        if (this.onTranscriptCallback && data.channel) {
-          const alternative = data.channel.alternatives[0];
-
-          if (alternative && alternative.transcript) {
-            this.onTranscriptCallback({
-              transcript: alternative.transcript,
-              confidence: alternative.confidence || 0,
-              isFinal: data.is_final || false,
-              words: alternative.words || []
-            });
-          }
-        }
-      });
-
-      this.connection.on(LiveTranscriptionEvents.Error, (error: any) => {
-        if (this.onErrorCallback) {
-          this.onErrorCallback({
-            message: error.message || 'Unknown error',
-            code: error.code
-          });
-        }
-      });
-
-      this.connection.on(LiveTranscriptionEvents.Close, () => {
-        this.isConnected = false;
-        if (this.onCloseCallback) {
-          this.onCloseCallback();
-        }
-      });
-
-    } catch (error) {
-      throw new Error(
-        `Failed to connect to Deepgram: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
-  }
-
-  send(audioData: ArrayBuffer): void {
-    if (!this.connection || !this.isConnected) {
-      return;
-    }
-
-    try {
-      this.connection.send(audioData);
-    } catch {
-    }
-  }
-
-  onTranscript(callback: (result: TranscriptionResult) => void): void {
-    this.onTranscriptCallback = callback;
-  }
-
-  onError(callback: (error: DeepgramError) => void): void {
-    this.onErrorCallback = callback;
-  }
-
-  onOpen(callback: () => void): void {
-    this.onOpenCallback = callback;
-  }
-
-  onClose(callback: () => void): void {
-    this.onCloseCallback = callback;
-  }
-
-  async disconnect(): Promise<void> {
-    if (this.connection) {
-      this.connection.finish();
-      this.connection = null;
-      this.isConnected = false;
-    }
-  }
-
-  getConnectionStatus(): boolean {
-    return this.isConnected;
-  }
-}
 
 export async function validateApiKey(apiKey: string): Promise<{
   isValid: boolean;
@@ -180,21 +49,41 @@ export async function validateApiKey(apiKey: string): Promise<{
     };
   }
 
-  return {
-    isValid: true,
-  };
-}
+  try {
+    const response = await fetch('https://api.deepgram.com/v1/projects', {
+      method: 'GET',
+      headers: {
+        Authorization: `Token ${trimmedKey}`,
+        'Content-Type': 'application/json',
+      },
+    });
 
-export async function getDeepgramClient() {
-  const apiKey = await getApiKey();
+    if (response.status === 401 || response.status === 403) {
+      return {
+        isValid: false,
+        error: 'Invalid API key. Please check your Deepgram API key.',
+      };
+    }
 
-  if (!apiKey) {
-    throw new Error('No API key configured. Please set up your Deepgram API key first.');
+    if (!response.ok) {
+      return {
+        isValid: false,
+        error: `API key validation failed (${response.status}). Please check your Deepgram API key.`,
+      };
+    }
+
+    return {
+      isValid: true,
+    };
+  } catch (error) {
+    return {
+      isValid: false,
+      error: error instanceof Error 
+        ? `Failed to validate API key: ${error.message}`
+        : 'Failed to validate API key. Please check your internet connection.',
+    };
   }
-
-  return createClient(apiKey);
 }
-
 
 export async function transcribePcm16Audio(
   audio: Int16Array,
@@ -216,6 +105,16 @@ export async function transcribePcm16Audio(
     throw new Error('No API key configured');
   }
 
+  const trimmedApiKey = apiKey.trim();
+
+  if (!trimmedApiKey) {
+    throw new Error('API key is empty after trimming');
+  }
+
+  if (!audio || audio.length === 0) {
+    throw new Error('Audio buffer is empty');
+  }
+
   const params = new URLSearchParams({
     model,
     language,
@@ -225,70 +124,65 @@ export async function transcribePcm16Audio(
     channels: '1',
   });
 
-  const response = await fetch(`https:
-    method: 'POST',
-    headers: {
-      Authorization: `Token ${apiKey}`,
-      'Content-Type': `audio/l16; rate=${sampleRate}; channels=1`,
-    },
-
-    body: new Uint8Array(audio.buffer),
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`Deepgram HTTP error ${response.status}: ${text || response.statusText}`);
-  }
-
-  const data: any = await response.json();
-  const channel = data.results?.channels?.[0];
-  const alternative = channel?.alternatives?.[0];
-
-  if (!alternative || !alternative.transcript) {
-    return null;
-  }
-
-  return {
-    transcript: alternative.transcript,
-    confidence: alternative.confidence ?? 0,
-    isFinal: true,
-    words: alternative.words,
-  };
-}
-
-export async function testConnection(): Promise<{
-  success: boolean;
-  error?: string;
-}> {
   try {
-    const apiKey = await getApiKey();
+    const audioBuffer = new Uint8Array(audio.buffer);
+    
+    const response = await fetch(`https://api.deepgram.com/v1/listen?${params.toString()}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Token ${trimmedApiKey}`,
+        'Content-Type': `audio/l16; rate=${sampleRate}; channels=1`,
+      },
+      body: audioBuffer,
+    });
 
-    if (!apiKey) {
-      return {
-        success: false,
-        error: 'No API key configured',
-      };
+    if (!response.ok) {
+      let errorText = '';
+      try {
+        errorText = await response.text();
+      } catch {
+        errorText = response.statusText || 'Unknown error';
+      }
+      
+      let errorDetails = '';
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorDetails = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorDetails = errorText || `HTTP ${response.status}`;
+      }
+      
+      throw new Error(`Deepgram API error (${response.status}): ${errorDetails}`);
     }
 
-    const validation = await validateApiKey(apiKey);
+    let data: any;
+    try {
+      data = await response.json();
+    } catch (jsonError) {
+      throw new Error(`Failed to parse Deepgram response: ${jsonError instanceof Error ? jsonError.message : 'Invalid JSON'}`);
+    }
+
+    const channel = data.results?.channels?.[0];
+    const alternative = channel?.alternatives?.[0];
+
+    if (!alternative || !alternative.transcript) {
+      return null;
+    }
 
     return {
-      success: validation.isValid,
-      error: validation.error,
+      transcript: alternative.transcript,
+      confidence: alternative.confidence ?? 0,
+      isFinal: true,
+      words: alternative.words,
     };
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    };
+    if (error instanceof Error) {
+      if (error.message.includes('fetch') || error.message.includes('network') || error.message.includes('Failed to fetch')) {
+        throw new Error(`Network error connecting to Deepgram: ${error.message}. Please check your internet connection.`);
+      }
+      throw error;
+    }
+    throw new Error(`Unexpected error during transcription: ${String(error)}`);
   }
 }
 
-export async function isDeepgramReady(): Promise<boolean> {
-  try {
-    const apiKey = await getApiKey();
-    return apiKey !== null && apiKey.trim().length > 0;
-  } catch {
-    return false;
-  }
-}

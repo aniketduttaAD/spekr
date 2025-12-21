@@ -18,9 +18,7 @@ export async function saveApiKey(apiKey: string): Promise<void> {
     const storeInstance = await getStore();
     await storeInstance.set(DEEPGRAM_API_KEY_FIELD, apiKey);
     await storeInstance.save();
-    console.log('API key saved successfully');
   } catch (error) {
-    console.error('Failed to save API key:', error);
     throw new Error('Failed to save API key. Please try again.');
   }
 }
@@ -31,7 +29,6 @@ export async function getApiKey(): Promise<string | null> {
     const apiKey = await storeInstance.get<string>(DEEPGRAM_API_KEY_FIELD);
     return apiKey || null;
   } catch (error) {
-    console.error('Failed to retrieve API key:', error);
     return null;
   }
 }
@@ -48,7 +45,6 @@ export async function saveOpenAIApiKey(apiKey: string): Promise<void> {
     await storeInstance.set(OPENAI_API_KEY_FIELD, apiKey);
     await storeInstance.save();
   } catch (error) {
-    console.error('Failed to save OpenAI API key:', error);
     throw new Error('Failed to save OpenAI API key. Please try again.');
   }
 }
@@ -59,7 +55,6 @@ export async function getOpenAIApiKey(): Promise<string | null> {
     const apiKey = await storeInstance.get<string>(OPENAI_API_KEY_FIELD);
     return apiKey || null;
   } catch (error) {
-    console.error('Failed to retrieve OpenAI API key:', error);
     return null;
   }
 }
@@ -74,9 +69,7 @@ export async function deleteApiKey(): Promise<void> {
     const storeInstance = await getStore();
     await storeInstance.delete(DEEPGRAM_API_KEY_FIELD);
     await storeInstance.save();
-    console.log('API key deleted successfully');
   } catch (error) {
-    console.error('Failed to delete API key:', error);
     throw new Error('Failed to delete API key. Please try again.');
   }
 }
@@ -95,9 +88,7 @@ export async function clearAllData(): Promise<void> {
     const storeInstance = await getStore();
     await storeInstance.clear();
     await storeInstance.save();
-    console.log('All data cleared successfully');
   } catch (error) {
-    console.error('Failed to clear data:', error);
     throw new Error('Failed to clear data. Please try again.');
   }
 }
