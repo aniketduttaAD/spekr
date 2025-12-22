@@ -1,16 +1,18 @@
 {
   "name": "spekr",
   "version": "0.1.0",
-  "description": "",
+  "description": "A cross-platform desktop voice-to-text application built with Tauri, Svelte, and Deepgram",
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
     "build": "vite build",
-    "build:tauri": "tauri build",
-    "preview": "vite preview",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "tauri"
+    "build:macos": "tauri build",
+    "build:macos:arm64": "tauri build --target aarch64-apple-darwin",
+    "build:macos:x64": "tauri build --target x86_64-apple-darwin",
+    "build:windows": "tauri build",
+    "build:windows:x64": "tauri build --target x86_64-pc-windows-msvc",
+    "build:linux": "tauri build",
+    "build:linux:x64": "tauri build --target x86_64-unknown-linux-gnu",
+    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
   },
   "license": "MIT",
   "dependencies": {
