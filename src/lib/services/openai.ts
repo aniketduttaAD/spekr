@@ -106,47 +106,20 @@ export async function validateOpenAIApiKey(apiKey: string): Promise<{
     };
   }
 
-  if (trimmedKey.length < 20) {
+  if (trimmedKey.length !== 164) {
     return {
       isValid: false,
-      error: 'API key appears to be too short. Please check your key.',
+      error: 'OpenAI API key length is invalid (expected 164 characters).',
     };
   }
 
-  try {
-    const response = await fetch('https://api.openai.com/v1/models', {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${trimmedKey}`,
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        isValid: false,
-        error: 'Invalid API key. Please check your OpenAI API key.',
-      };
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
-      return {
-        isValid: false,
-        error: `API key validation failed (${response.status}). ${errorText || 'Please check your OpenAI API key.'}`,
-      };
-    }
-
-    return {
-      isValid: true,
-    };
-  } catch (error) {
+  if (!/^[A-Za-z0-9\-_.]+$/.test(trimmedKey)) {
     return {
       isValid: false,
-      error: error instanceof Error 
-        ? `Failed to validate API key: ${error.message}`
-        : 'Failed to validate API key. Please check your internet connection.',
+      error: 'OpenAI API key contains invalid characters.',
     };
   }
+
+  return { isValid: true };
 }
 

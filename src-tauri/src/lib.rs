@@ -3,6 +3,40 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+#[tauri::command]
+fn validate_deepgram_key(api_key: &str) -> Result<bool, String> {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    {
+        let url = "https://api.deepgram.com/v1/projects";
+        let client = reqwest::blocking::Client::new();
+
+        let resp = client
+            .get(url)
+            .header("Authorization", format!("Token {}", api_key))
+            .header("Content-Type", "application/json")
+            .send();
+
+        match resp {
+            Ok(r) => {
+                let status = r.status();
+                if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+                    return Err("Invalid API key. Please check your Deepgram API key.".to_string());
+                }
+                if !status.is_success() {
+                    return Err(format!("API key validation failed ({}).", status.as_u16()));
+                }
+                return Ok(true);
+            }
+            Err(e) => {
+                return Err(format!("Failed to validate API key: {}", e));
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    Err("Unsupported platform for Deepgram validation".to_string())
+}
+
 
 #[tauri::command]
 fn launch_app_macos(app_name: &str) -> Result<bool, String> {
@@ -141,7 +175,8 @@ pub fn run() {
             greet,
             launch_app_macos,
             discover_installed_apps,
-            open_browser_with_search
+            open_browser_with_search,
+            validate_deepgram_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

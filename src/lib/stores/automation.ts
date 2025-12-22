@@ -5,15 +5,11 @@ const AUTOMATION_SETTINGS_KEY = 'automation_settings';
 
 export interface AutomationSettings {
   autoCopyToClipboard: boolean;
-  autoPaste: boolean;
-  smartTextDetection: boolean;
   appLauncher: boolean;
 }
 
 const defaultSettings: AutomationSettings = {
   autoCopyToClipboard: true,
-  autoPaste: false,
-  smartTextDetection: false,
   appLauncher: true
 };
 
@@ -66,7 +62,5 @@ export async function updateAutomationSetting<K extends keyof AutomationSettings
   await saveAutomationSettings(settings);
 }
 
-export function getAutomationSettings(): AutomationSettings {
-  return { ...currentSettings };
-}
+
 

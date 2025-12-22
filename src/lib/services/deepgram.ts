@@ -12,7 +12,6 @@ export interface TranscriptionResult {
   }>;
 }
 
-
 export async function validateApiKey(apiKey: string): Promise<{
   isValid: boolean;
   error?: string;
@@ -23,66 +22,17 @@ export async function validateApiKey(apiKey: string): Promise<{
       error: 'API key cannot be empty',
     };
   }
-
   const trimmedKey = apiKey.trim();
 
-  if (trimmedKey.length < 20) {
-    return {
-      isValid: false,
-      error: 'API key appears to be too short. Please check your key.',
-    };
+  if (trimmedKey.length !== 40) {
+    return { isValid: false, error: 'Deepgram API key must be 40 characters long.' };
   }
 
-  if (trimmedKey.includes(' ')) {
-    return {
-      isValid: false,
-      error: 'API key should not contain spaces',
-    };
+  if (!/^[A-Za-z0-9_-]+$/.test(trimmedKey)) {
+    return { isValid: false, error: 'Deepgram API key contains invalid characters.' };
   }
 
-  const validFormat = /^[a-zA-Z0-9_-]+$/.test(trimmedKey);
-
-  if (!validFormat) {
-    return {
-      isValid: false,
-      error: 'API key contains invalid characters. Only letters, numbers, hyphens, and underscores are allowed.',
-    };
-  }
-
-  try {
-    const response = await fetch('https://api.deepgram.com/v1/projects', {
-      method: 'GET',
-      headers: {
-        Authorization: `Token ${trimmedKey}`,
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        isValid: false,
-        error: 'Invalid API key. Please check your Deepgram API key.',
-      };
-    }
-
-    if (!response.ok) {
-      return {
-        isValid: false,
-        error: `API key validation failed (${response.status}). Please check your Deepgram API key.`,
-      };
-    }
-
-    return {
-      isValid: true,
-    };
-  } catch (error) {
-    return {
-      isValid: false,
-      error: error instanceof Error 
-        ? `Failed to validate API key: ${error.message}`
-        : 'Failed to validate API key. Please check your internet connection.',
-    };
-  }
+  return { isValid: true };
 }
 
 export async function transcribePcm16Audio(
@@ -126,14 +76,17 @@ export async function transcribePcm16Audio(
 
   try {
     const audioBuffer = new Uint8Array(audio.buffer);
-    
+    const audioCopy = audioBuffer.slice(); 
+    const arrayBuf = audioCopy.buffer as ArrayBuffer;
+    const audioBlob = new Blob([arrayBuf], { type: `audio/l16; rate=${sampleRate}; channels=1` });
+
     const response = await fetch(`https://api.deepgram.com/v1/listen?${params.toString()}`, {
       method: 'POST',
       headers: {
         Authorization: `Token ${trimmedApiKey}`,
         'Content-Type': `audio/l16; rate=${sampleRate}; channels=1`,
       },
-      body: audioBuffer,
+      body: audioBlob,
     });
 
     if (!response.ok) {
@@ -185,4 +138,3 @@ export async function transcribePcm16Audio(
     throw new Error(`Unexpected error during transcription: ${String(error)}`);
   }
 }
-

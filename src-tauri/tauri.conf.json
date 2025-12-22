@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; media-src 'self' mediastream: blob: data:; connect-src 'self' ipc: https://api.deepgram.com wss://api.deepgram.com https://api.openai.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; media-src 'self' mediastream: blob: data:; connect-src 'self' ipc: https://api.deepgram.com wss://api.deepgram.com https://api.openai.com wss://api.openai.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
     },
     "macOSPrivateApi": true
   },
@@ -57,10 +57,7 @@
       },
       "appimage": {
         "bundleMediaFramework": false
-      },
-      "category": "AudioVideo",
-      "desktopTemplate": null,
-      "files": {}
+      }
     }
   }
 }

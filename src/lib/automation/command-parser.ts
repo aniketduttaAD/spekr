@@ -1,4 +1,4 @@
-export type CommandType = 'open' | 'switch' | 'close' | 'unknown';
+export type CommandType = 'open' | 'unknown';
 
 export interface ParsedCommand {
   type: CommandType;
@@ -24,16 +24,6 @@ export function parseCommand(text: string): ParsedCommand | null {
     /^(?:open|launch|start)\s+(?:the\s+)?(.+)$/i
   ];
   
-  const switchPatterns = [
-    /^(?:switch\s+to|go\s+to|show|bring\s+up)\s+(.+)$/i,
-    /^(?:switch\s+to|go\s+to|show|bring\s+up)\s+(?:the\s+)?(.+)$/i
-  ];
-  
-  const closePatterns = [
-    /^(?:close|quit|exit)\s+(.+)$/i,
-    /^(?:close|quit|exit)\s+(?:the\s+)?(.+)$/i
-  ];
-
   for (const pattern of openPatterns) {
     const match = normalized.match(pattern);
     if (match && match[1]) {
@@ -54,30 +44,6 @@ export function parseCommand(text: string): ParsedCommand | null {
       originalText: text,
       confidence: 0.85
     };
-  }
-
-  for (const pattern of switchPatterns) {
-    const match = normalized.match(pattern);
-    if (match && match[1]) {
-      return {
-        type: 'switch',
-        appName: match[1].trim(),
-        originalText: text,
-        confidence: 0.9
-      };
-    }
-  }
-
-  for (const pattern of closePatterns) {
-    const match = normalized.match(pattern);
-    if (match && match[1]) {
-      return {
-        type: 'close',
-        appName: match[1].trim(),
-        originalText: text,
-        confidence: 0.9
-      };
-    }
   }
 
   const commonAppNames = [
@@ -144,11 +110,6 @@ export function extractQuestion(text: string): string | null {
   }
   
   return text.trim().replace(/\?+$/, '').trim();
-}
-
-export function extractAppName(text: string): string | null {
-  const command = parseCommand(text);
-  return command ? command.appName : null;
 }
 
 export function normalizeAppName(name: string): string {

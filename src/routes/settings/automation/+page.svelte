@@ -111,44 +111,11 @@
       </div>
 
       <div class="settings-section">
-        <h2>Text Input</h2>
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3>Auto-paste</h3>
-            <p>Automatically paste transcriptions into the active text field (requires permissions)</p>
-          </div>
-          <label class="toggle-switch">
-            <input
-              type="checkbox"
-              checked={settings.autoPaste}
-              onchange={() => toggleSetting('autoPaste')}
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3>Smart Text Detection</h3>
-            <p>Detect active text input fields and paste automatically</p>
-          </div>
-          <label class="toggle-switch">
-            <input
-              type="checkbox"
-              checked={settings.smartTextDetection}
-              onchange={() => toggleSetting('smartTextDetection')}
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-
-      <div class="settings-section">
         <h2>App Launcher</h2>
         <div class="setting-item">
           <div class="setting-info">
             <h3>Voice Commands</h3>
-            <p>Enable voice commands to open, switch, or close applications (e.g., "open Chrome", "switch to Slack")</p>
+            <p>Enable voice commands to open applications or trigger quick browser searches (e.g., "open Chrome", "search for weather").</p>
           </div>
           <label class="toggle-switch">
             <input
@@ -168,9 +135,8 @@
           <div>
             <p><strong>Voice Command Examples:</strong></p>
             <ul>
-              <li>"open Chrome" - Launches Google Chrome</li>
-              <li>"switch to Slack" - Brings Slack to foreground</li>
-              <li>"close Spotify" - Closes Spotify</li>
+              <li>"open Chrome" - Launches Google Chrome (or falls back to browser search)</li>
+              <li>"search for latest news" - Opens browser search for the query</li>
             </ul>
           </div>
         </div>

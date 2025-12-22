@@ -50,46 +50,6 @@ export async function launchApp(appName: string): Promise<boolean> {
   }
 }
 
-export async function switchToApp(appName: string): Promise<boolean> {
-  try {
-    const platform = detectPlatform();
-    const normalizedName = normalizeAppName(appName);
-    
-    if (platform === 'macos') {
-      return await switchToAppMacOS(normalizedName);
-    }
-    
-    return await launchApp(appName);
-  } catch (error) {
-    console.error(`Failed to switch to app ${appName}:`, error);
-    return false;
-  }
-}
-
-export async function closeApp(appName: string): Promise<boolean> {
-  try {
-    const platform = detectPlatform();
-    const normalizedName = normalizeAppName(appName);
-    
-    if (platform === 'macos') {
-      return await closeAppMacOS(normalizedName);
-    }
-    
-    if (platform === 'windows') {
-      return await closeAppWindows(normalizedName);
-    }
-    
-    if (platform === 'linux') {
-      return await closeAppLinux(normalizedName);
-    }
-    
-    return false;
-  } catch (error) {
-    console.error(`Failed to close app ${appName}:`, error);
-    return false;
-  }
-}
-
 async function tryLaunchApp(appName: string, platform: Platform): Promise<boolean> {
   try {
     if (platform === 'macos') {
@@ -247,65 +207,6 @@ async function launchAppMacOS(appName: string): Promise<boolean> {
     return success;
   } catch (error) {
     console.error(`Failed to launch app ${appName} on macOS:`, error);
-    return false;
-  }
-}
-
-async function switchToAppMacOS(appName: string): Promise<boolean> {
-  try {
-    const script = `tell application "${appName}" to activate`;
-    const command = Command.create('osascript', ['-e', script]);
-    const child = await command.execute();
-    return child.code === 0;
-  } catch (error) {
-    console.error(`Failed to switch to app ${appName} on macOS:`, error);
-    return false;
-  }
-}
-
-async function closeAppMacOS(appName: string): Promise<boolean> {
-  try {
-    const script = `tell application "${appName}" to quit`;
-    const command = Command.create('osascript', ['-e', script]);
-    const child = await command.execute();
-    return child.code === 0;
-  } catch (error) {
-    console.error(`Failed to close app ${appName} on macOS:`, error);
-    return false;
-  }
-}
-
-async function closeAppWindows(appName: string): Promise<boolean> {
-  try {
-    const exeName = mapWindowsAppName(appName);
-    const command = Command.create('taskkill', ['/F', '/IM', exeName]);
-    const child = await command.execute();
-    return child.code === 0;
-  } catch (error) {
-    console.error(`Failed to close app ${appName} on Windows:`, error);
-    return false;
-  }
-}
-
-async function closeAppLinux(appName: string): Promise<boolean> {
-  try {
-    const processName = mapLinuxAppName(appName);
-      try {
-        const command = Command.create('killall', [processName]);
-        const child = await command.execute();
-        if (child.code === 0) return true;
-      } catch {
-        try {
-          const command = Command.create('pkill', [processName]);
-          const child = await command.execute();
-        return child.code === 0;
-      } catch {
-        return false;
-      }
-    }
-    return false;
-  } catch (error) {
-    console.error(`Failed to close app ${appName} on Linux:`, error);
     return false;
   }
 }

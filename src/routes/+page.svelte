@@ -7,10 +7,8 @@
   import { AudioCaptureService, convertFloat32ToInt16 } from '$lib/services/audio';
   import { transcribePcm16Audio } from '$lib/services/deepgram';
   import { copyToClipboard } from '$lib/utils/clipboard';
-  import { pasteToActiveWindow } from '$lib/automation/clipboard';
   import { parseCommand, isCommand, isQuestion, extractQuestion } from '$lib/automation/command-parser';
-  import { launchApp, switchToApp, closeApp, openBrowserWithSearch } from '$lib/automation/app-launcher';
-  import { detectActiveTextInput } from '$lib/automation/text-detection';
+  import { launchApp, openBrowserWithSearch } from '$lib/automation/app-launcher';
   import { loadAutomationSettings } from '$lib/stores/automation';
   import { initializeAudioService, cleanupAudioService } from '$lib/services/recording';
   import PushToTalkButton from '$lib/components/PushToTalkButton.svelte';
@@ -30,14 +28,16 @@
   let recordedChunks: Float32Array[] = [];
   let automationSettings = $state({
     autoCopyToClipboard: true,
-    autoPaste: false,
-    smartTextDetection: false,
     appLauncher: true
   });
 
   $effect(() => {
-    recordingState = $recordingStore.state;
-    audioLevel = $recordingStore.audioLevel;
+    const unsubscribe = recordingStore.subscribe(($store) => {
+      recordingState = $store.state;
+      audioLevel = $store.audioLevel;
+      recordingError = $store.error;
+    });
+    return unsubscribe;
   });
 
   onMount(async () => {
@@ -186,33 +186,12 @@
 
         if (automationSettings.appLauncher && isCommand(result.transcript)) {
           const command = parseCommand(result.transcript);
-          if (command) {
-            let success = false;
-            switch (command.type) {
-              case 'open':
-                success = await launchApp(command.appName);
-                if (success) {
-                  recordingStore.addTranscript(`✓ Opened ${command.appName}`, 1.0, true);
-                } else {
-                  recordingStore.addTranscript(`✗ Could not open ${command.appName}`, 1.0, true);
-                }
-                break;
-              case 'switch':
-                success = await switchToApp(command.appName);
-                if (success) {
-                  recordingStore.addTranscript(`✓ Switched to ${command.appName}`, 1.0, true);
-                } else {
-                  recordingStore.addTranscript(`✗ Could not switch to ${command.appName}`, 1.0, true);
-                }
-                break;
-              case 'close':
-                success = await closeApp(command.appName);
-                if (success) {
-                  recordingStore.addTranscript(`✓ Closed ${command.appName}`, 1.0, true);
-                } else {
-                  recordingStore.addTranscript(`✗ Could not close ${command.appName}`, 1.0, true);
-                }
-                break;
+          if (command && command.type === 'open') {
+            const success = await launchApp(command.appName);
+            if (success) {
+              recordingStore.addTranscript(`✓ Opened ${command.appName}`, 1.0, true);
+            } else {
+              recordingStore.addTranscript(`✗ Could not open ${command.appName}`, 1.0, true);
             }
             recordingStore.completeRecording();
             return;
@@ -239,24 +218,6 @@
 
         if (automationSettings.autoCopyToClipboard) {
           await copyToClipboard(result.transcript);
-        }
-
-        if (automationSettings.autoPaste || automationSettings.smartTextDetection) {
-          let shouldPaste = false;
-          
-          if (automationSettings.smartTextDetection) {
-            const textInputInfo = await detectActiveTextInput();
-            shouldPaste = textInputInfo.canType && textInputInfo.hasInput && textInputInfo.isFocused;
-            
-            if (shouldPaste && textInputInfo.appName) {
-            }
-          } else if (automationSettings.autoPaste) {
-            shouldPaste = true;
-          }
-          
-          if (shouldPaste) {
-            await pasteToActiveWindow(result.transcript);
-          }
         }
       }
 

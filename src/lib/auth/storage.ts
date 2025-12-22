@@ -33,11 +33,6 @@ export async function getApiKey(): Promise<string | null> {
   }
 }
 
-export async function hasApiKey(): Promise<boolean> {
-  const apiKey = await getApiKey();
-  return apiKey !== null && apiKey.trim().length > 0;
-}
-
 
 export async function saveOpenAIApiKey(apiKey: string): Promise<void> {
   try {
@@ -59,36 +54,16 @@ export async function getOpenAIApiKey(): Promise<string | null> {
   }
 }
 
-export async function hasOpenAIApiKey(): Promise<boolean> {
-  const apiKey = await getOpenAIApiKey();
-  return apiKey !== null && apiKey.trim().length > 0;
-}
-
-export async function deleteApiKey(): Promise<void> {
-  try {
-    const storeInstance = await getStore();
-    await storeInstance.delete(DEEPGRAM_API_KEY_FIELD);
-    await storeInstance.save();
-  } catch (error) {
-    throw new Error('Failed to delete API key. Please try again.');
-  }
-}
-
-export async function updateApiKey(newApiKey: string): Promise<void> {
-  await saveApiKey(newApiKey);
-}
 
 
 export async function hasAnyApiKey(): Promise<boolean> {
-  return (await hasApiKey()) || (await hasOpenAIApiKey());
-}
-
-export async function clearAllData(): Promise<void> {
   try {
-    const storeInstance = await getStore();
-    await storeInstance.clear();
-    await storeInstance.save();
+    const deepgramKey = await getApiKey();
+    const openaiKey = await getOpenAIApiKey();
+    const hasDeepgram = deepgramKey !== null && deepgramKey.trim().length > 0;
+    const hasOpenAI = openaiKey !== null && openaiKey.trim().length > 0;
+    return hasDeepgram || hasOpenAI;
   } catch (error) {
-    throw new Error('Failed to clear data. Please try again.');
+    return false;
   }
 }

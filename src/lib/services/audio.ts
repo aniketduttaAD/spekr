@@ -116,21 +116,4 @@ export function convertFloat32ToInt16(float32Array: Float32Array): Int16Array {
   return int16Array;
 }
 
-export function getAudioPermissionStatus(): Promise<PermissionStatus | null> {
-  if (!navigator.permissions) {
-    return Promise.resolve(null);
-  }
 
-  return navigator.permissions.query({ name: 'microphone' as PermissionName })
-    .catch(() => null);
-}
-
-export async function requestAudioPermission(): Promise<boolean> {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach(track => track.stop());
-    return true;
-  } catch {
-    return false;
-  }
-}
